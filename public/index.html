@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BD Survival — Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="orb orb-a"></div>
+<div class="orb orb-b"></div>
+<div class="orb orb-c"></div>
+<div class="grid-bg"></div>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+          <path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/>
+          <path d="M3 7l9 4.5L21 7M12 11.5v10"/>
+        </svg>
+      </div>
+      <div>
+        <h1 id="serverName">BD Survival</h1>
+        <p>মাইনক্রাফট সার্ভার ড্যাশবোর্ড</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <button class="addr" id="copyAddr" type="button" title="ঠিকানা কপি করো">
+        <span class="mono" id="serverAddr">YOUR-SERVER-IP:25565</span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+      <div class="status-pill off" id="statusPill"><span class="dot"></span><span id="statusText">সংযোগ হচ্ছে…</span></div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="card hero">
+      <div class="hero-left">
+        <span class="eyebrow">সার্ভার স্ট্যাটাস</span>
+        <h2 id="heroTitle">সংযোগ হচ্ছে…</h2>
+        <p id="heroSub">ড্যাশবোর্ড লোড হচ্ছে</p>
+        <div class="chips">
+          <span class="chip" id="chipVersion">—</span>
+          <span class="chip" id="chipPing">— ms</span>
+          <span class="chip" id="chipMoTD">—</span>
+        </div>
+        <div class="actions">
+          <button class="btn start" data-action="start" type="button">▶ চালু করো</button>
+          <button class="btn stop" data-action="stop" type="button">■ বন্ধ করো</button>
+          <button class="btn ghost" data-action="restart" type="button">↻ রিস্টার্ট</button>
+        </div>
+      </div>
+      <div class="ring" id="ring">
+        <div class="ring-inner">
+          <strong id="pOnline">0</strong>
+          <span>/ <em id="pMax">50</em></span>
+          <small>প্লেয়ার</small>
+        </div>
+      </div>
+    </section>
+
+    <section class="card stats">
+      <div class="card-head">
+        <h3>সিস্টেম রিসোর্স</h3>
+        <span class="muted" id="hostLabel">—</span>
+      </div>
+      <div class="stat">
+        <div class="stat-top"><span>CPU</span><strong id="cpuVal">—</strong></div>
+        <div class="bar"><i id="cpuBar" style="width:0%"></i></div>
+      </div>
+      <div class="stat">
+        <div class="stat-top"><span>RAM (হোস্ট)</span><strong id="ramVal">—</strong></div>
+        <div class="bar"><i id="ramBar" style="width:0%"></i></div>
+      </div>
+      <div class="stat">
+        <div class="stat-top"><span>মাইনক্রাফট RAM</span><strong id="mcMemVal">—</strong></div>
+      </div>
+      <div class="stat">
+        <div class="stat-top"><span>ডিস্ক</span><strong id="diskVal">—</strong></div>
+        <div class="bar"><i id="diskBar" style="width:0%"></i></div>
+      </div>
+      <div class="stat">
+        <div class="stat-top"><span>আপটাইম</span><strong id="uptimeVal">—</strong></div>
+      </div>
+    </section>
+
+    <section class="card players">
+      <div class="card-head">
+        <h3>অনলাইন প্লেয়ার</h3>
+        <span class="badge" id="playerBadge">0 / 50</span>
+      </div>
+      <div class="player-list" id="playerList"></div>
+    </section>
+
+    <section class="card schedule">
+      <div class="card-head">
+        <h3>অটো শিডিউল</h3>
+        <label class="switch" title="শিডিউল চালু/বন্ধ">
+          <input type="checkbox" id="schedToggle" checked>
+          <span class="track"></span>
+        </label>
+      </div>
+      <div class="time-row">
+        <label class="time-field"><span>বন্ধ হবে</span><input type="time" id="stopAt" value="03:00"></label>
+        <label class="time-field"><span>চালু হবে</span><input type="time" id="startAt" value="07:00"></label>
+      </div>
+      <div class="countdown">
+        <div class="cd"><span>পরবর্তী বন্ধ</span><strong id="nextStop">—</strong></div>
+        <div class="cd"><span>পরবর্তী চালু</span><strong id="nextStart">—</strong></div>
+      </div>
+      <p class="hint" id="schedHint">টাইমজোন: Asia/Dhaka (GMT+6)</p>
+    </section>
+
+    <section class="card activity">
+      <div class="card-head">
+        <h3>অ্যাক্টিভিটি</h3>
+        <span class="muted">লাইভ</span>
+      </div>
+      <ul class="feed" id="feed"></ul>
+    </section>
+  </main>
+
+  <footer>
+    <span>প্রতি ৫ সেকেন্ডে আপডেট হয়</span>
+    <span class="sep">•</span>
+    <span>mcdash</span>
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

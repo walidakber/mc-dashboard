@@ -1,0 +1,14 @@
+{
+  "name": "mcdash",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency Minecraft server dashboard with power controls and auto stop/start schedule",
+  "type": "commonjs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

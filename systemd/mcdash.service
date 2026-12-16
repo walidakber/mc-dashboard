@@ -1,0 +1,15 @@
+[Unit]
+Description=mcdash - Minecraft Server Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/mcdash
+ExecStart=/usr/bin/node /opt/mcdash/server.js
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+{
+  "serverName": "BD Survival",
+  "serverAddress": "YOUR-SERVER-IP:25565",
+  "mcHost": "127.0.0.1",
+  "mcPort": 25565,
+  "maxPlayers": 50,
+  "serviceName": "minecraft",
+  "logPath": "/opt/minecraft/logs/latest.log",
+  "rcon": {
+    "host": "127.0.0.1",
+    "port": 25575,
+    "password": ""
+  },
+  "schedule": {
+    "enabled": true,
+    "stopAt": "03:00",
+    "startAt": "07:00",
+    "timezone": "Asia/Dhaka",
+    "autoStart": true
+  },
+  "dashboard": {
+    "port": 8080
+  }
+}

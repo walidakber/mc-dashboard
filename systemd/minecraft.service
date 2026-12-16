@@ -1,0 +1,22 @@
+[Unit]
+Description=Minecraft Paper Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=minecraft
+Group=minecraft
+WorkingDirectory=/opt/minecraft
+ExecStart=/opt/minecraft/start.sh
+Restart=on-failure
+RestartSec=15
+SuccessExitStatus=0 1
+TimeoutStopSec=180
+KillSignal=SIGTERM
+LimitNOFILE=65536
+# ৫০ জনের সার্ভার: CPU fairness
+Nice=0
+
+[Install]
+WantedBy=multi-user.target
