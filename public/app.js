@@ -134,6 +134,44 @@
       ? 'টাইমজোন: ' + sch.timezone + ' • এখন ' + sch.now + (sch.inWindow ? ' • 🌙 বন্ধের সময় চলছে' : '')
       : 'শিডিউল বন্ধ আছে — সার্ভার ম্যানুয়ালি চলবে';
 
+    // backup
+    const bk = s.backup || {};
+    $('#backupToggle').checked = !!bk.enabled;
+    if (document.activeElement !== $('#backupAt')) $('#backupAt').value = bk.at || '03:15';
+    const keepSel = $('#backupKeep');
+    const keepStr = String(bk.keep || 7);
+    if (!Array.from(keepSel.options).some((o) => o.value === keepStr)) {
+      const o = document.createElement('option');
+      o.value = keepStr;
+      o.textContent = keepStr + 'টি';
+      keepSel.appendChild(o);
+    }
+    if (document.activeElement !== keepSel) keepSel.value = keepStr;
+    const bbtn = $('#backupNow');
+    bbtn.disabled = !!bk.running || busy;
+    bbtn.textContent = bk.running ? '⏳ ব্যাকআপ চলছে…' : '💾 এখনই ব্যাকআপ নাও';
+    const blist = $('#backupList');
+    const bks = bk.backups || [];
+    if (bks.length) {
+      blist.innerHTML = bks.map((b) => {
+        let when;
+        try {
+          when = new Intl.DateTimeFormat('en-GB', {
+            timeZone: bk.timezone || 'Asia/Dhaka', day: '2-digit', month: 'short',
+            hour: '2-digit', minute: '2-digit', hour12: false
+          }).format(new Date(b.mtime));
+        } catch (_) { when = new Date(b.mtime).toLocaleString(); }
+        return '<div class="brow"><div class="bmain"><span class="bname">' + esc(b.name) + '</span><span class="bmeta">' +
+          esc(when) + ' • ' + fmtBytes(b.size) + '</span></div>' +
+          '<button class="bdel" type="button" data-name="' + esc(b.name) + '" title="মুছে ফেলো">✕</button></div>';
+      }).join('');
+    } else {
+      blist.innerHTML = '<div class="empty">এখনো কোনো ব্যাকআপ নেই</div>';
+    }
+    if (bk.running) $('#backupHint').textContent = 'ব্যাকআপ তৈরি হচ্ছে… সার্ভার ল্যাগ হবে না';
+    else if (bk.enabled) $('#backupHint').textContent = 'প্রতিদিন ' + bk.at + ' (' + bk.timezone + ') • পরবর্তী: ' + fmtMins(bk.nextIn);
+    else $('#backupHint').textContent = 'অটো ব্যাকআপ বন্ধ — ম্যানুয়ালি নিতে পারো';
+
     // activity feed
     const feed = $('#feed');
     const act = s.activity || [];
@@ -239,6 +277,48 @@
   $('#schedToggle').addEventListener('change', saveSchedule);
   $('#stopAt').addEventListener('change', saveSchedule);
   $('#startAt').addEventListener('change', saveSchedule);
+
+  /* ---------------- backup ---------------- */
+
+  async function saveBackupConfig(partial) {
+    try {
+      await api('/api/backup/config', { method: 'POST', body: JSON.stringify(partial) });
+      toast('✅ ব্যাকআপ সেটিংস সেভ হয়েছে');
+      refresh();
+    } catch (e) {
+      toast('❌ ' + e.message);
+    }
+  }
+
+  $('#backupToggle').addEventListener('change', () => saveBackupConfig({ enabled: $('#backupToggle').checked }));
+  $('#backupAt').addEventListener('change', () => saveBackupConfig({ at: $('#backupAt').value || '03:15' }));
+  $('#backupKeep').addEventListener('change', () => saveBackupConfig({ keep: Number($('#backupKeep').value) }));
+
+  $('#backupNow').addEventListener('click', async () => {
+    try {
+      await api('/api/backup', { method: 'POST', body: JSON.stringify({ action: 'now' }) });
+      toast('💾 ব্যাকআপ শুরু হয়েছে…');
+      setTimeout(refresh, 1200);
+      setTimeout(refresh, 4000);
+      setTimeout(refresh, 9000);
+    } catch (e) {
+      toast('❌ ' + e.message);
+    }
+  });
+
+  $('#backupList').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('.bdel');
+    if (!btn) return;
+    const name = btn.getAttribute('data-name');
+    if (!name || !confirm('এই ব্যাকআপটা মুছে ফেলবে?\n' + name)) return;
+    try {
+      await api('/api/backup/delete', { method: 'POST', body: JSON.stringify({ name }) });
+      toast('🗑️ মুছে ফেলা হয়েছে');
+      refresh();
+    } catch (e) {
+      toast('❌ ' + e.message);
+    }
+  });
 
   /* ---------------- boot ---------------- */
 

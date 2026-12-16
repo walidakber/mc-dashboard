@@ -5,6 +5,7 @@
   "mcPort": 25565,
   "maxPlayers": 50,
   "serviceName": "minecraft",
+  "mcDir": "/opt/minecraft",
   "logPath": "/opt/minecraft/logs/latest.log",
   "rcon": {
     "host": "127.0.0.1",
@@ -17,6 +18,14 @@
     "startAt": "07:00",
     "timezone": "Asia/Dhaka",
     "autoStart": true
+  },
+  "backup": {
+    "enabled": true,
+    "at": "03:15",
+    "keep": 7,
+    "dir": "/opt/minecraft-backups",
+    "timezone": "Asia/Dhaka",
+    "include": []
   },
   "dashboard": {
     "port": 8080

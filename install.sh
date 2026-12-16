@@ -5,11 +5,14 @@
 #
 #  Usage:   sudo bash install.sh
 #  Options: MC_VERSION=26.3 RAM_MB=8192 MAX_PLAYERS=50 DASH_PORT=8080 sudo -E bash install.sh
+#           INSTALL_PLUGINS=0 (skip plugins)  ENABLE_BEDROCK=1 (Geyser + Floodgate)
+#           BACKUP_DIR=/opt/minecraft-backups
 # ============================================================
 set -euo pipefail
 
 MC_DIR="${MC_DIR:-/opt/minecraft}"
 DASH_DIR="${DASH_DIR:-/opt/mcdash}"
+BACKUP_DIR="${BACKUP_DIR:-/opt/minecraft-backups}"
 MC_USER="${MC_USER:-minecraft}"
 JAVA_DIR="${JAVA_DIR:-/opt/java}"
 RAM_MB="${RAM_MB:-8192}"
@@ -17,6 +20,8 @@ MAX_PLAYERS="${MAX_PLAYERS:-50}"
 DASH_PORT="${DASH_PORT:-8080}"
 SERVER_NAME="${SERVER_NAME:-BD Survival}"
 MOTD="${MOTD:-&aBD Survival &7| &f50 Players &7| &bPaper}"
+INSTALL_PLUGINS="${INSTALL_PLUGINS:-1}"
+ENABLE_BEDROCK="${ENABLE_BEDROCK:-0}"
 PAPER_API="https://fill.papermc.io/v3"
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -27,7 +32,8 @@ red()   { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; }
 [ "$(id -u)" -eq 0 ] || { red "root হিসেবে চালাও:  sudo bash install.sh"; exit 1; }
 
 # Local copies of the CRLF-sensitive scripts may come from Windows — normalise.
-for f in "$SRC_DIR/install.sh" "$SRC_DIR/start.sh" "$SRC_DIR/systemd/minecraft.service" "$SRC_DIR/systemd/mcdash.service" "$SRC_DIR/server.js"; do
+for f in "$SRC_DIR/install.sh" "$SRC_DIR/start.sh" "$SRC_DIR/plugins.sh" "$SRC_DIR/tune.sh" \
+         "$SRC_DIR/systemd/minecraft.service" "$SRC_DIR/systemd/mcdash.service" "$SRC_DIR/server.js" "$SRC_DIR/config.json"; do
   [ -f "$f" ] && sed -i 's/\r$//' "$f" 2>/dev/null || true
 done
 
@@ -73,6 +79,8 @@ fi
 # ---------- 4. Paper server user + files ----------
 id -u "$MC_USER" >/dev/null 2>&1 || useradd -r -m -d "$MC_DIR" -s /usr/sbin/nologin "$MC_USER"
 mkdir -p "$MC_DIR/plugins"
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 
 if [ ! -f "$MC_DIR/paper.jar" ] || [ -n "${MC_VERSION:-}" ] || [ "${FORCE_PAPER:-0}" = "1" ]; then
   green "Resolving latest stable Paper build…"
@@ -149,9 +157,12 @@ PUBIP="$(curl -fsSL -m 10 https://api.ipify.org 2>/dev/null || echo 'YOUR-SERVER
 jq --arg name "$SERVER_NAME" \
    --arg addr "${PUBIP}:25565" \
    --arg rp "$RCON_PASS" \
+   --arg mcdir "$MC_DIR" \
+   --arg bdir "$BACKUP_DIR" \
    --argjson port "$DASH_PORT" \
    --argjson maxp "$MAX_PLAYERS" \
    '.serverName=$name | .serverAddress=$addr | .rcon.password=$rp
+    | .mcDir=$mcdir | .backup.dir=$bdir
     | .dashboard.port=$port | .maxPlayers=$maxp | del(.dashboard.authToken)' \
    "$DASH_DIR/config.json" > "$DASH_DIR/config.json.tmp" && mv "$DASH_DIR/config.json.tmp" "$DASH_DIR/config.json"
 
@@ -162,38 +173,112 @@ systemctl restart mcdash
 if command -v ufw >/dev/null 2>&1; then
   ufw allow 25565/tcp >/dev/null 2>&1 || true
   ufw allow "${DASH_PORT}/tcp" >/dev/null 2>&1 || true
+  [ "$ENABLE_BEDROCK" = "1" ] && ufw allow 19132/udp >/dev/null 2>&1 || true
 fi
 if command -v iptables >/dev/null 2>&1; then
   for p in 25565 "$DASH_PORT"; do
     iptables -C INPUT -p tcp --dport "$p" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$p" -j ACCEPT 2>/dev/null || true
   done
+  if [ "$ENABLE_BEDROCK" = "1" ]; then
+    iptables -C INPUT -p udp --dport 19132 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 19132 -j ACCEPT 2>/dev/null || true
+  fi
   command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1 || true
 fi
 
-# ---------- 8. start Minecraft (first boot takes a while) ----------
+# ---------- 8. first boot (world + config generation) ----------
+green "Starting Minecraft for the first time (generates world & configs — 1–2 min)…"
 systemctl restart minecraft
+
+# wait until Paper has written its config files (spigot.yml / paper-world-defaults.yml)
+for _ in $(seq 1 90); do
+  [ -f "$MC_DIR/spigot.yml" ] && [ -f "$MC_DIR/config/paper-world-defaults.yml" ] && break
+  sleep 2
+done
+
+PLUGIN_NOTE="স্কিপ (INSTALL_PLUGINS=0)"
+if [ -f "$MC_DIR/spigot.yml" ]; then
+  systemctl stop minecraft >/dev/null 2>&1 || true
+
+  # ---------- 9. plugins (optional) ----------
+  if [ "$INSTALL_PLUGINS" = "1" ]; then
+    green "Installing recommended plugins…"
+    if [ "$ENABLE_BEDROCK" = "1" ]; then
+      if MC_DIR="$MC_DIR" MC_VERSION="${MC_VERSION:-}" bash "$SRC_DIR/plugins.sh" --bedrock; then
+        PLUGIN_NOTE="EssentialsX, LuckPerms, CoreProtect, Chunky, ViaVersion, ViaBackwards, Geyser, Floodgate"
+      else
+        red "plugins.sh ব্যর্থ হয়েছে — পরে ম্যানুয়ালি চালাও: sudo bash $SRC_DIR/plugins.sh"
+        PLUGIN_NOTE="আংশিক (লগ দেখো)"
+      fi
+    else
+      if MC_DIR="$MC_DIR" MC_VERSION="${MC_VERSION:-}" bash "$SRC_DIR/plugins.sh"; then
+        PLUGIN_NOTE="EssentialsX, LuckPerms, CoreProtect, Chunky, ViaVersion, ViaBackwards"
+      else
+        red "plugins.sh ব্যর্থ হয়েছে — পরে ম্যানুয়ালি চালাও: sudo bash $SRC_DIR/plugins.sh"
+        PLUGIN_NOTE="আংশিক (লগ দেখো)"
+      fi
+    fi
+  fi
+
+  # ---------- 10. tune for ~50 players ----------
+  green "Tuning configs for ~${MAX_PLAYERS} players…"
+  MC_DIR="$MC_DIR" bash "$SRC_DIR/tune.sh" || true
+
+  systemctl start minecraft
+  sleep 2
+
+  # Bedrock: Geyser creates config.yml on first load → stop, switch auth-type → floodgate, start
+  if [ "$INSTALL_PLUGINS" = "1" ] && [ "$ENABLE_BEDROCK" = "1" ]; then
+    for _ in $(seq 1 60); do
+      [ -f "$MC_DIR/plugins/Geyser-Spigot/config.yml" ] && break
+      sleep 2
+    done
+    if [ -f "$MC_DIR/plugins/Geyser-Spigot/config.yml" ]; then
+      systemctl stop minecraft >/dev/null 2>&1 || true
+      MC_DIR="$MC_DIR" bash "$SRC_DIR/tune.sh" || true
+      systemctl start minecraft
+    else
+      red "Geyser config.yml তৈরি হয়নি — পরে চালাও: sudo bash $SRC_DIR/tune.sh"
+    fi
+  fi
+else
+  red "Paper config তৈরি হয়নি (সময় লাগছে?) — একটু পরে চালাও: sudo bash $SRC_DIR/tune.sh"
+  PLUGIN_NOTE="বাকি (উপরের কমান্ডের পর plugins.sh চালাও)"
+fi
 sleep 2
+
+BEDROCK_LINE=""
+BEDROCK_RULE=""
+if [ "$ENABLE_BEDROCK" = "1" ]; then
+  BEDROCK_LINE="
+  Bedrock   :  ${PUBIP}:19132   (মোবাইল/Geyser + Floodgate, UDP)"
+  BEDROCK_RULE="
+       • UDP 19132  (0.0.0.0/0)  ← Bedrock প্লেয়ারদের জন্য"
+fi
 
 cat <<EOF
 
 ====================================================================
   ✅ সেটআপ সম্পন্ন!
 ====================================================================
-  Minecraft :  ${PUBIP}:25565   (Java Edition)
+  Minecraft :  ${PUBIP}:25565   (Java Edition)${BEDROCK_LINE}
   Dashboard :  http://${PUBIP}:${DASH_PORT}   (লগইন নেই — সরাসরি খুলবে)
 
   Paper     :  ${MC_VERSION:-installed}   (RAM ${RAM_MB} MB, ${MAX_PLAYERS} players)
+  Plugins   :  ${PLUGIN_NOTE}
+  Backup    :  ${BACKUP_DIR}   (প্রতিদিন 03:15, শেষ ৭টি — ড্যাশবোর্ড থেকে কন্ট্রোল)
   RCON      :  127.0.0.1:25575 (password server.properties-এ আছে)
 
   ⚠️  Oracle Console → VCN → Security List → Ingress Rules:
        • TCP 25565  (0.0.0.0/0)
        • TCP ${DASH_PORT}   (0.0.0.0/0)  ← ড্যাশবোর্ডে লগইন নেই, তাই চাইলে
-                                          শুধু নিজের IP-তে সীমাবদ্ধ রাখো
+                                          শুধু নিজের IP-তে সীমাবদ্ধ রাখো${BEDROCK_RULE}
 
   দরকারি কমান্ড:
        systemctl status minecraft
        journalctl -u minecraft -f
        systemctl status mcdash
        journalctl -u mcdash -f
+       sudo bash plugins.sh          # প্লাগিন আপডেট/ইনস্টল
+       sudo bash tune.sh             # কনফিগ রি-টিউন
 ====================================================================
 EOF

@@ -116,6 +116,31 @@
       <p class="hint" id="schedHint">টাইমজোন: Asia/Dhaka (GMT+6)</p>
     </section>
 
+    <section class="card backup">
+      <div class="card-head">
+        <h3>ব্যাকআপ</h3>
+        <label class="switch" title="অটো ব্যাকআপ চালু/বন্ধ">
+          <input type="checkbox" id="backupToggle" checked>
+          <span class="track"></span>
+        </label>
+      </div>
+      <button class="btn start backup-now" id="backupNow" type="button">💾 এখনই ব্যাকআপ নাও</button>
+      <div class="time-row">
+        <label class="time-field"><span>প্রতিদিন</span><input type="time" id="backupAt" value="03:15"></label>
+        <label class="time-field"><span>রাখবে</span>
+          <select id="backupKeep">
+            <option value="3">৩টি</option>
+            <option value="5">৫টি</option>
+            <option value="7" selected>৭টি</option>
+            <option value="14">১৪টি</option>
+            <option value="30">৩০টি</option>
+          </select>
+        </label>
+      </div>
+      <div class="backup-list" id="backupList"></div>
+      <p class="hint" id="backupHint">—</p>
+    </section>
+
     <section class="card activity">
       <div class="card-head">
         <h3>অ্যাক্টিভিটি</h3>

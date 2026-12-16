@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const os = require('os');
-const { exec } = require('child_process');
+const { exec, execFile } = require('child_process');
 
 const ROOT = __dirname;
 const CONFIG_PATH = path.join(ROOT, 'config.json');
@@ -24,9 +24,11 @@ const DEFAULTS = {
   mcPort: 25565,
   maxPlayers: 50,
   serviceName: 'minecraft',
+  mcDir: '/opt/minecraft',
   logPath: '/opt/minecraft/logs/latest.log',
   rcon: { host: '127.0.0.1', port: 25575, password: '' },
   schedule: { enabled: true, stopAt: '03:00', startAt: '07:00', timezone: 'Asia/Dhaka', autoStart: true },
+  backup: { enabled: true, at: '03:15', keep: 7, dir: '/opt/minecraft-backups', timezone: 'Asia/Dhaka', include: [] },
   dashboard: { port: 8080 }
 };
 
@@ -401,6 +403,199 @@ async function scheduleTick() {
   }
 }
 
+/* ---------------- backup ---------------- */
+
+const BACKUP_ITEMS = [
+  'world', 'world_nether', 'world_the_end', 'plugins', 'config',
+  'server.properties', 'eula.txt', 'bukkit.yml', 'spigot.yml', 'commands.yml',
+  'permissions.yml', 'ops.json', 'whitelist.json', 'banned-players.json',
+  'banned-ips.json', 'start.sh'
+];
+
+const backupState = { running: false, startedAt: 0, lastResult: null, lastDate: null, lastAttemptAt: 0 };
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+
+function nowInTz(tz) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    }).formatToParts(new Date());
+    const get = (t) => parts.find((p) => p.type === t).value;
+    let hh = get('hour');
+    if (hh === '24') hh = '00';
+    return { date: get('year') + '-' + get('month') + '-' + get('day'), hhmm: hh + ':' + get('minute') };
+  } catch (_) {
+    const d = new Date();
+    return {
+      date: d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()),
+      hhmm: pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+    };
+  }
+}
+
+function backupTz() {
+  return (config.backup && config.backup.timezone) || config.schedule.timezone || 'Asia/Dhaka';
+}
+
+function backupStatePath() {
+  return path.join(config.backup.dir, '.backup-state.json');
+}
+
+function loadBackupState() {
+  try {
+    const s = JSON.parse(fs.readFileSync(backupStatePath(), 'utf8'));
+    if (s && typeof s === 'object') {
+      backupState.lastDate = s.lastDate || null;
+      backupState.lastResult = s.lastResult || null;
+    }
+  } catch (_) {}
+}
+
+function markBackupDone() {
+  backupState.lastDate = nowInTz(backupTz()).date;
+  try {
+    fs.mkdirSync(config.backup.dir, { recursive: true });
+    fs.writeFileSync(backupStatePath(), JSON.stringify({ lastDate: backupState.lastDate, lastResult: backupState.lastResult }, null, 2));
+  } catch (_) {}
+}
+
+function listBackups() {
+  try {
+    const dir = config.backup.dir;
+    return fs.readdirSync(dir)
+      .filter((f) => /^backup-[\w.-]+\.tar\.gz$/.test(f))
+      .map((f) => {
+        const st = fs.statSync(path.join(dir, f));
+        return { name: f, size: st.size, mtime: st.mtimeMs };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+  } catch (_) { return []; }
+}
+
+function backupInfo() {
+  const b = config.backup;
+  const tz = backupTz();
+  const now = nowInTz(tz);
+  const n = toMin(now.hhmm), at = toMin(b.at || '03:15');
+  return {
+    enabled: !!b.enabled,
+    at: b.at || '03:15',
+    keep: Number(b.keep) || 7,
+    dir: b.dir,
+    timezone: tz,
+    running: backupState.running,
+    nextIn: b.enabled ? ((at - n + 1440) % 1440) : null,
+    lastResult: backupState.lastResult,
+    backups: listBackups().slice(0, 20)
+  };
+}
+
+async function runBackup(reason) {
+  if (backupState.running) return { ok: false, error: 'busy' };
+  const b = config.backup;
+  const dir = b.dir;
+  const mcDir = config.mcDir;
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
+  const lockPath = path.join(dir, '.backup.lock');
+  let lockFd = null;
+  try {
+    lockFd = fs.openSync(lockPath, 'wx');
+  } catch (_) {
+    try {
+      const st = fs.statSync(lockPath);
+      if (Date.now() - st.mtimeMs > 2 * 3600 * 1000) { fs.unlinkSync(lockPath); lockFd = fs.openSync(lockPath, 'wx'); }
+    } catch (_) {}
+    if (lockFd === null) return { ok: false, error: 'busy' };
+  }
+  fs.writeSync(lockFd, String(Date.now())); fs.closeSync(lockFd);
+
+  backupState.running = true;
+  backupState.startedAt = Date.now();
+  backupState.lastAttemptAt = Date.now();
+  const started = Date.now();
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  const finalName = 'backup-' + stamp + '.tar.gz';
+  const tmpPath = path.join(dir, '.' + finalName + '.tmp');
+  const finalPath = path.join(dir, finalName);
+  let saveOffDone = false;
+
+  try {
+    log(reason === 'auto' ? 'অটো ব্যাকআপ শুরু হচ্ছে…' : 'ব্যাকআপ শুরু হচ্ছে…');
+    let active = false;
+    try { active = (await serviceInfo()).active; } catch (_) {}
+
+    const items = BACKUP_ITEMS.filter((n) => fs.existsSync(path.join(mcDir, n)));
+    for (const extra of (b.include || [])) {
+      if (extra && fs.existsSync(path.join(mcDir, extra)) && !items.includes(extra)) items.push(extra);
+    }
+    if (!items.includes('world') && !items.includes('plugins')) {
+      throw new Error('ব্যাকআপ করার কিছু পাওয়া যায়নি: ' + mcDir);
+    }
+
+    if (active && config.rcon && config.rcon.password) {
+      const r1 = await rcon('save-off');
+      if (r1.ok) saveOffDone = true;
+      await rcon('save-all flush');
+      await sleep(3000);
+    }
+
+    await new Promise((resolve, reject) => {
+      execFile('tar', ['-czf', tmpPath, '-C', mcDir, '--'].concat(items), {
+        timeout: 30 * 60 * 1000, maxBuffer: 1024 * 1024, windowsHide: true
+      }, (err, so, se) => {
+        if (err) reject(new Error(String(se || err.message || 'tar failed').trim().slice(0, 300)));
+        else resolve();
+      });
+    });
+
+    fs.renameSync(tmpPath, finalPath);
+
+    const keep = Math.max(1, Math.min(60, Number(b.keep) || 7));
+    for (const old of listBackups().slice(keep)) {
+      try { fs.unlinkSync(path.join(dir, old.name)); } catch (_) {}
+    }
+
+    const st = fs.statSync(finalPath);
+    const secs = Math.round((Date.now() - started) / 1000);
+    backupState.lastResult = { ok: true, file: finalName, size: st.size, at: Date.now(), secs };
+    markBackupDone();
+    log('ব্যাকআপ তৈরি ✅ ' + finalName + ' (' + (st.size / 1048576).toFixed(1) + ' MB, ' + secs + 's)');
+    return { ok: true, file: finalName, size: st.size };
+  } catch (e) {
+    try { fs.unlinkSync(tmpPath); } catch (_) {}
+    backupState.lastResult = { ok: false, error: e.message, at: Date.now() };
+    try { fs.writeFileSync(backupStatePath(), JSON.stringify({ lastDate: backupState.lastDate, lastResult: backupState.lastResult }, null, 2)); } catch (_) {}
+    log('ব্যাকআপ ব্যর্থ ❌ ' + e.message);
+    return { ok: false, error: e.message };
+  } finally {
+    if (saveOffDone) { try { await rcon('save-on'); } catch (_) {} }
+    try { fs.unlinkSync(lockPath); } catch (_) {}
+    backupState.running = false;
+  }
+}
+
+let backupTicking = false;
+async function backupTick() {
+  if (backupTicking || backupState.running) return;
+  const b = config.backup;
+  if (!b || !b.enabled) return;
+  backupTicking = true;
+  try {
+    const now = nowInTz(backupTz());
+    if (backupState.lastDate === now.date) return;
+    const n = toMin(now.hhmm), at = toMin(b.at || '03:15');
+    const diff = (n - at + 1440) % 1440;
+    if (diff >= 10) return; // scheduled window: 10 min after "at"
+    if (Date.now() - backupState.lastAttemptAt < 120000) return; // retry throttle
+    const r = await runBackup('auto');
+    if (!r.ok && r.error === 'busy') backupState.lastAttemptAt = 0;
+  } finally {
+    backupTicking = false;
+  }
+}
+
 /* ---------------- status ---------------- */
 
 async function getStatus() {
@@ -431,6 +626,7 @@ async function getStatus() {
       hostname: os.hostname()
     },
     schedule: scheduleInfo(),
+    backup: backupInfo(),
     activity: activity.slice(0, 8),
     now: Date.now()
   };
@@ -529,6 +725,49 @@ async function handleApi(req, res, url) {
     return json(res, 200, { ok: true, schedule: scheduleInfo() });
   }
 
+  if (req.method === 'POST' && p === '/api/backup') {
+    const body = await readBody(req);
+    if (body.action === 'now') {
+      if (backupState.running) return json(res, 409, { error: 'already running' });
+      res.writeHead(202, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, accepted: 'backup' }));
+      setTimeout(() => { runBackup('manual').catch((e) => log('backup error: ' + e.message)); }, 50);
+      return;
+    }
+    return json(res, 400, { error: 'invalid action' });
+  }
+
+  if (req.method === 'POST' && p === '/api/backup/config') {
+    const body = await readBody(req);
+    const re = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (body.at && !re.test(body.at)) return json(res, 400, { error: 'invalid at' });
+    if (body.keep != null) {
+      const k = Number(body.keep);
+      if (!Number.isInteger(k) || k < 1 || k > 60) return json(res, 400, { error: 'invalid keep' });
+      config.backup.keep = k;
+    }
+    if (typeof body.enabled === 'boolean') config.backup.enabled = body.enabled;
+    if (body.at) config.backup.at = body.at;
+    saveConfig();
+    log('ব্যাকআপ সেটিংস: ' + (config.backup.enabled
+      ? 'প্রতিদিন ' + config.backup.at + ', শেষ ' + config.backup.keep + 'টা রাখবে'
+      : 'বন্ধ'));
+    return json(res, 200, { ok: true, backup: backupInfo() });
+  }
+
+  if (req.method === 'POST' && p === '/api/backup/delete') {
+    const body = await readBody(req);
+    const name = String(body.name || '');
+    if (!/^backup-[\w-]+\.tar\.gz$/.test(name)) return json(res, 400, { error: 'invalid name' });
+    try {
+      fs.unlinkSync(path.join(config.backup.dir, name));
+      log('ব্যাকআপ মুছে ফেলা হয়েছে: ' + name);
+      return json(res, 200, { ok: true });
+    } catch (e) {
+      return json(res, 404, { error: 'not found' });
+    }
+  }
+
   if (req.method === 'GET' && p === '/api/logs') {
     const lines = Math.min(300, Math.max(1, Number(url.searchParams.get('lines')) || 60));
     return json(res, 200, { lines: tailFile(config.logPath, lines) });
@@ -551,16 +790,27 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const PORT = Number(config.dashboard.port) || 8080;
-server.listen(PORT, '0.0.0.0', () => {
-  console.log('mcdash running on http://0.0.0.0:' + PORT);
-  log('ড্যাশবোর্ড চালু হয়েছে ✅');
-});
+loadBackupState();
 
-setInterval(() => { scheduleTick().catch((e) => console.error('schedule error:', e)); }, 30000);
-setTimeout(() => { scheduleTick().catch(() => {}); }, 4000);
+if (process.argv.includes('--backup')) {
+  // one-shot CLI mode (for cron / manual use):  node server.js --backup
+  runBackup('cli').then((r) => process.exit(r.ok ? 0 : 1));
+} else {
+  const PORT = Number(config.dashboard.port) || 8080;
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log('mcdash running on http://0.0.0.0:' + PORT);
+    log('ড্যাশবোর্ড চালু হয়েছে ✅');
+  });
 
-process.on('SIGTERM', () => { server.close(() => process.exit(0)); });
-process.on('SIGINT', () => { server.close(() => process.exit(0)); });
-process.on('uncaughtException', (e) => console.error('uncaught:', e));
-process.on('unhandledRejection', (e) => console.error('unhandled rejection:', e));
+  setInterval(() => { scheduleTick().catch((e) => console.error('schedule error:', e)); }, 30000);
+  setInterval(() => { backupTick().catch((e) => console.error('backup tick error:', e)); }, 30000);
+  setTimeout(() => {
+    scheduleTick().catch(() => {});
+    backupTick().catch(() => {});
+  }, 4000);
+
+  process.on('SIGTERM', () => { server.close(() => process.exit(0)); });
+  process.on('SIGINT', () => { server.close(() => process.exit(0)); });
+  process.on('uncaughtException', (e) => console.error('uncaught:', e));
+  process.on('unhandledRejection', (e) => console.error('unhandled rejection:', e));
+}

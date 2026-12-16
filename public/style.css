@@ -96,7 +96,8 @@ button{font-family:inherit}
 .stats{grid-column:span 4}
 .players{grid-column:span 4}
 .schedule{grid-column:span 4}
-.activity{grid-column:span 4}
+.backup{grid-column:span 4}
+.activity{grid-column:span 12}
 
 /* ---------- cards ---------- */
 .card{
@@ -224,12 +225,30 @@ button{font-family:inherit}
 /* ---------- schedule ---------- */
 .time-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
 .time-field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#8b97b5}
-.time-field input{
+.time-field input,.time-field select{
   width:100%;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);
   border-radius:11px;color:#e8eefc;padding:9px 11px;font:inherit;font-size:14px;font-weight:600;
   color-scheme:dark;outline:none;transition:border-color .2s,box-shadow .2s;
 }
-.time-field input:focus{border-color:rgba(52,211,153,.5);box-shadow:0 0 0 3px rgba(52,211,153,.12)}
+.time-field select{appearance:none;-webkit-appearance:none;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,#8b97b5 50%),linear-gradient(135deg,#8b97b5 50%,transparent 50%);
+  background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:28px}
+.time-field input:focus,.time-field select:focus{border-color:rgba(52,211,153,.5);box-shadow:0 0 0 3px rgba(52,211,153,.12)}
+
+/* ---------- backup ---------- */
+.backup-now{width:100%;margin-bottom:14px}
+.backup-list{display:grid;gap:8px;max-height:148px;overflow:auto;padding-right:4px;margin-bottom:4px}
+.brow{
+  display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-radius:11px;
+  background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05);animation:rise .35s both;
+}
+.bmain{min-width:0;flex:1}
+.bname{display:block;font-size:11.5px;font-weight:600;color:#dbe4f6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-family:ui-monospace,'Cascadia Code',Consolas,monospace}
+.bmeta{display:block;font-size:10.5px;color:#6f7b98;margin-top:2px;font-variant-numeric:tabular-nums}
+.bdel{background:transparent;border:0;color:#7d89a6;cursor:pointer;border-radius:8px;padding:5px 7px;font-size:11px;line-height:1;transition:.2s}
+.bdel:hover{color:#fca5a5;background:rgba(248,113,113,.12)}
+.backup-list .empty{padding:14px 6px;font-size:12px}
 .countdown{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .cd{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 12px;min-width:0}
 .cd span{display:block;font-size:11px;color:#7d89a6;margin-bottom:4px}
@@ -251,7 +270,7 @@ button{font-family:inherit}
 .switch input:checked + .track::after{transform:translateX(20px);background:#34d399;box-shadow:0 0 12px rgba(52,211,153,.6)}
 
 /* ---------- activity ---------- */
-.feed{list-style:none;margin:0;padding:0;display:grid;gap:10px;max-height:212px;overflow:auto;padding-right:4px}
+.feed{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px 22px;max-height:132px;overflow:auto;padding-right:4px}
 .feed li{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;line-height:1.5;color:#b6c2dc}
 .feed .fdot{
   width:7px;height:7px;border-radius:50%;flex:0 0 auto;margin-top:5px;
@@ -286,7 +305,7 @@ footer .sep{opacity:.5}
 @media (max-width:1020px){
   .hero{grid-column:span 12}
   .stats{grid-column:span 12}
-  .players,.schedule,.activity{grid-column:span 6}
+  .players,.schedule,.backup{grid-column:span 6}
   .activity{grid-column:span 12}
 }
 @media (max-width:720px){
@@ -295,7 +314,7 @@ footer .sep{opacity:.5}
   .top-right{width:100%;justify-content:space-between}
   .hero{flex-direction:column;align-items:flex-start;min-height:0}
   .ring{align-self:center;margin-top:6px}
-  .players,.schedule,.activity{grid-column:span 12}
+  .players,.schedule,.backup,.activity{grid-column:span 12}
   .addr{max-width:100%}
   .addr .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
