@@ -55,6 +55,7 @@ mc-dashboard/
 ├── package.json           # "type": "commonjs", no dependencies
 ├── start.sh               # Paper launcher (Aikar's flags, 8GB heap, Java 25)
 ├── install.sh             # One-command installer (Ubuntu 22.04/24.04, ARM/x64)
+├── deploy.ps1 / deploy.cmd # Windows: upload + run install.sh on the VPS in one command
 ├── plugins.sh             # Plugin installer/updater (Modrinth + GeyserMC)
 ├── tune.sh                # 50-player config tuning (non-destructive)
 ├── public/
@@ -98,6 +99,21 @@ What `install.sh` does:
 6. Starts Paper once, waits for it to generate configs (`spigot.yml`, `config/paper-world-defaults.yml`), stops it, installs plugins (`plugins.sh`), applies tuning (`tune.sh`), and starts it again.
 7. Opens TCP `25565` and `DASH_PORT` in ufw/iptables (plus UDP `19132` if Bedrock is enabled).
 8. Prints a summary with the dashboard URL, plugin list, backup directory, and the Oracle ingress rules you still need to add.
+
+### One-command deploy from Windows
+
+Once the instance is running, open PowerShell/cmd in the `mc-dashboard` folder:
+
+```powershell
+.\deploy.cmd -ServerIp <VPS-IP>                # standard install
+.\deploy.cmd -ServerIp <VPS-IP> -Bedrock       # + Geyser/Floodgate (mobile players)
+.\deploy.cmd -ServerIp <VPS-IP> -NoPlugins     # Paper + dashboard only
+```
+
+- `deploy.cmd` just runs `deploy.ps1` with `-ExecutionPolicy Bypass`. It checks SSH, uploads the folder with `scp` (replacing `~/mc-dashboard`), then runs `sudo env ... bash install.sh` remotely.
+- Default private key: `%USERPROFILE%\.ssh\oracle_mc` (override with `-KeyPath`); default user `ubuntu`.
+- Extra parameters: `-RamMb 8192 -MaxPlayers 50 -DashPort 8080 -ServerName "BD Survival"`.
+- Requires the Windows OpenSSH client (`ssh`/`scp`). The `/etc/os-release` check in the script's first step shows the remote OS.
 
 ### Oracle Cloud ingress rules (manual, one time)
 

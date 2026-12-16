@@ -35,6 +35,7 @@ mc-dashboard/
 ├── package.json
 ├── start.sh               # Paper launcher (Aikar's flags, 8GB heap)
 ├── install.sh             # এক-কমান্ড ইনস্টলার
+├── deploy.ps1 / deploy.cmd # Windows থেকে এক কমান্ডে VPS-এ আপলোড + ইনস্টল
 ├── plugins.sh             # প্লাগিন ইনস্টলার/আপডেটার (Modrinth + GeyserMC)
 ├── tune.sh                # ৫০ প্লেয়ারের জন্য config টিউনিং
 ├── public/
@@ -74,6 +75,20 @@ sudo bash install.sh
 9. শেষে **Dashboard URL**, ব্যাকআপ ফোল্ডার ও প্লাগিনের সারসংক্ষেপ প্রিন্ট করে
 
 > প্রথমবার ইনস্টল করতে ৪–৬ মিনিট লাগতে পারে (Java ডাউনলোড + প্রথম boot + প্লাগিন)।
+
+### Windows থেকে এক কমান্ডে ডিপ্লয়
+
+VPS তৈরি হয়ে গেলে পুরো ফোল্ডার ম্যানুয়ালি কপি করার দরকার নেই — `mc-dashboard` ফোল্ডারে PowerShell/cmd খুলে:
+
+```powershell
+.\deploy.cmd -ServerIp <VPS-IP>                # সাধারণ ইনস্টল
+.\deploy.cmd -ServerIp <VPS-IP> -Bedrock       # মোবাইল/Bedrock (Geyser + Floodgate) সহ
+.\deploy.cmd -ServerIp <VPS-IP> -NoPlugins     # প্লাগিন ছাড়া
+```
+
+- ডিফল্ট key: `%USERPROFILE%\.ssh\oracle_mc` — অন্য key হলে `-KeyPath "C:\path\to\key"` দাও
+- স্ক্রিপ্ট নিজেই SSH টেস্ট করে, ফোল্ডার আপলোড করে, `sudo bash install.sh` চালায়, আর শেষে ড্যাশবোর্ড URL প্রিন্ট করে
+- অন্য অপশন: `-RamMb 8192 -MaxPlayers 50 -DashPort 8080 -ServerName "BD Survival" -User ubuntu`
 
 ### ইনস্টল শেষে Oracle Console-এ ২টা কাজ
 
